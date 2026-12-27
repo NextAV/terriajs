@@ -1,3 +1,4 @@
+import { runInAction } from "mobx";
 import {
   Category,
   DataSourceAction
@@ -5,9 +6,12 @@ import {
 import getPath from "../../Core/getPath";
 import ReferenceMixin from "../../ModelMixins/ReferenceMixin";
 import TimeVarying from "../../ModelMixins/TimeVarying";
+import CommonStrata from "../../Models/Definition/CommonStrata";
+import hasTraits from "../../Models/Definition/hasTraits";
 import { BaseModel } from "../../Models/Definition/Model";
 import Terria from "../../Models/Terria";
 import ViewState from "../../ReactViewModels/ViewState";
+import MappableTraits from "../../Traits/TraitsClasses/MappableTraits";
 
 // Whether the item is being added or removed
 export enum Op {
@@ -29,6 +33,21 @@ function addOrRemoveFromTimelineStack(
   if (TimeVarying.is(member)) {
     if (op === Op.Add) terria.timelineStack.addToTop(member);
     else terria.timelineStack.remove(member);
+  }
+}
+
+// A layer can be configured with `show: false`, or have been switched off before
+// it was last removed. The user now asks to see it. A layer that is already on is
+// not written to, and one that failed to load is not in the workbench.
+function switchOn(terria: Terria, member: BaseModel): void {
+  if (ReferenceMixin.isMixedInto(member))
+    return member.target && switchOn(terria, member.target);
+  if (
+    terria.workbench.contains(member) &&
+    hasTraits(member, MappableTraits, "show") &&
+    member.show === false
+  ) {
+    runInAction(() => member.setTrait(CommonStrata.user, "show", true));
   }
 }
 
@@ -58,6 +77,7 @@ export default async function toggleItemOnMapFromCatalog(
       undefined,
       true // We want to force show error to user here - because this function is called when a user clicks the "Add to workbench"  buttons
     );
+    switchOn(viewState.terria, item);
   } else {
     viewState.terria.workbench.remove(item);
   }
